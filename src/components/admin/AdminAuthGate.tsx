@@ -16,16 +16,32 @@ export const AdminAuthGate: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [staticHostingMode, setStaticHostingMode] = useState(false);
+
+  async function safeParseJson<T>(res: Response): Promise<{ data: T | null; isJson: boolean }> {
+    const text = await res.text();
+    try {
+      return { data: JSON.parse(text) as T, isJson: true };
+    } catch {
+      return { data: null, isJson: false };
+    }
+  }
 
   useEffect(() => {
     let active = true;
     fetch('/api/admin/auth-status')
-      .then((r) => r.json())
-      .then((data: AuthStatusResponse) => {
-        if (active) setStatus(data);
+      .then(async (r) => {
+        const parsed = await safeParseJson<AuthStatusResponse>(r);
+        if (!active) return;
+        if (!r.ok || !parsed.isJson || !parsed.data) {
+          setStaticHostingMode(true);
+          return;
+        }
+        setStaticHostingMode(false);
+        setStatus(parsed.data);
       })
       .catch(() => {
-        if (active) setError('Unable to reach administration authentication service.');
+        if (active) setStaticHostingMode(true);
       })
       .finally(() => {
         if (active) setLoadingStatus(false);
@@ -53,18 +69,24 @@ export const AdminAuthGate: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, displayName, password }),
       });
-      const data = (await res.json()) as {
+      const parsed = await safeParseJson<{
         token?: string;
         user?: { id: string; username: string; displayName: string; role: AdminRole };
         error?: string;
-      };
-      if (!res.ok || !data.token || !data.user) {
-        setError(data.error || 'Failed to register primary administrator.');
+      }>(res);
+      if (!parsed.isJson || !parsed.data) {
+        setError(
+          `Administrator setup endpoint returned HTTP ${res.status} without JSON. Ensure backend functions are deployed.`
+        );
+        return;
+      }
+      if (!res.ok || !parsed.data.token || !parsed.data.user) {
+        setError(parsed.data.error || 'Failed to register primary administrator.');
       } else {
-        setAdminSession(data.token, data.user);
+        setAdminSession(parsed.data.token, parsed.data.user);
       }
     } catch {
-      setError('Network error during administrator setup.');
+      setError('Unable to reach server during administrator setup.');
     } finally {
       setSubmitting(false);
     }
@@ -80,18 +102,24 @@ export const AdminAuthGate: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       });
-      const data = (await res.json()) as {
+      const parsed = await safeParseJson<{
         token?: string;
         user?: { id: string; username: string; displayName: string; role: AdminRole };
         error?: string;
-      };
-      if (!res.ok || !data.token || !data.user) {
-        setError(data.error || 'Authentication failed.');
+      }>(res);
+      if (!parsed.isJson || !parsed.data) {
+        setError(
+          `Sign-in service returned HTTP ${res.status} without JSON. Ensure the server or Netlify Functions are deployed.`
+        );
+        return;
+      }
+      if (!res.ok || !parsed.data.token || !parsed.data.user) {
+        setError(parsed.data.error || 'Authentication failed.');
       } else {
-        setAdminSession(data.token, data.user);
+        setAdminSession(parsed.data.token, parsed.data.user);
       }
     } catch {
-      setError('Network error during sign in.');
+      setError('Unable to reach authentication server during sign in.');
     } finally {
       setSubmitting(false);
     }
@@ -149,8 +177,10 @@ export const AdminAuthGate: React.FC = () => {
                 <p>
                   <strong>Database:</strong>{' '}
                   {status.supabaseConfigured
-                    ? 'External Supabase credentials detected.'
-                    : 'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not configured. Changes currently persist to the server-side store (data/portal-store.json). Connect Supabase secrets for external managed PostgreSQL/Auth.'}
+                    ? status.supabaseTableReady === false
+                      ? 'Supabase secrets detected, but table public.portal_state was not found. Create it in Supabase SQL Editor: CREATE TABLE IF NOT EXISTS public.portal_state (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ DEFAULT NOW());'
+                      : 'Supabase PostgreSQL (portal_state) is active.'
+                    : `Storage mode: ${status.storageMode}. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY for external managed PostgreSQL persistence.`}
                 </p>
               </div>
               <div className="flex items-start gap-2">
@@ -160,7 +190,7 @@ export const AdminAuthGate: React.FC = () => {
                   {status.envPassphraseActive
                     ? 'Server-side ADMIN_PASSWORD environment secret is active.'
                     : status.needsBootstrap
-                      ? 'ADMIN_PASSWORD is not configured in environment variables and no administrator account has been claimed yet. Complete the one-time setup below to create the primary Super Administrator (or set ADMIN_PASSWORD in environment secrets).'
+                      ? 'ADMIN_PASSWORD is not configured in environment variables and no administrator account has been claimed yet. Complete the one-time setup below to create the primary Super Administrator (or set ADMIN_USERNAME and ADMIN_PASSWORD in environment secrets to lock registration).'
                       : 'Claimed server-hashed administrator accounts are active (scrypt + HMAC-SHA256 Bearer session).'}
                 </p>
               </div>
@@ -178,6 +208,30 @@ export const AdminAuthGate: React.FC = () => {
 
           {loadingStatus ? (
             <p className="py-8 text-sm text-[#525B54]">Checking security configuration...</p>
+          ) : staticHostingMode ? (
+            <div className="mt-6 bg-[#FAFBF9] border border-[#C9D0C8] p-5 space-y-3 text-sm text-[#2B332D]">
+              <h2 className="font-display text-lg font-bold text-[#991B1B]">
+                Static Hosting Detected — Backend Server Required for Admin Sign-In
+              </h2>
+              <p className="text-xs leading-relaxed text-[#3D463F]">
+                This portal is currently served as static files only (for example via a Netlify Drop ZIP upload), so the server API (<code className="font-mono-tabular">/api/*</code>) is not running here. Public portal pages remain fully accessible, while Administrator sign-in and publishing require an active backend:
+              </p>
+              <ul className="list-disc pl-5 text-xs space-y-1.5 text-[#3D463F]">
+                <li>
+                  Use your <strong>Shared App URL</strong> or a Node.js host (<code className="font-mono-tabular">npm run build &amp;&amp; npm start</code>) where <code className="font-mono-tabular">server.ts</code> runs.
+                </li>
+                <li>
+                  Or deploy via <strong>Netlify CLI</strong> (<code className="font-mono-tabular">npx netlify-cli deploy --prod</code>) / Git-connected Netlify so <code className="font-mono-tabular">netlify/functions/api.ts</code> is deployed alongside <code className="font-mono-tabular">dist/</code>.
+                </li>
+              </ul>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="mt-2 px-4 py-2 bg-[#0D4A2E] hover:bg-[#093621] text-white text-xs font-semibold cursor-pointer"
+              >
+                Retry Server Connection
+              </button>
+            </div>
           ) : status?.needsBootstrap ? (
             <form onSubmit={handleBootstrap} className="mt-6 space-y-4">
               <div className="pb-2">

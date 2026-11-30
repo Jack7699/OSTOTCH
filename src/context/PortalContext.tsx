@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useState,
 } from 'react';
+import { INITIAL_PORTAL_DATA } from '../data/initialPortalData';
 import { UI_TRANSLATIONS } from '../i18n/translations';
 import type { AdminRole, Language, PublicPortalData } from '../types/portal';
 
@@ -114,10 +115,16 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
       }
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error('Official portal API did not return JSON.');
+      }
       const data = (await res.json()) as PublicPortalData;
       setPortalData(data);
     } catch {
-      setError('Failed to retrieve official portal data.');
+      // Static ZIP / Netlify Drop hosting has no /api/* server: serve initial official records cleanly
+      setPortalData(INITIAL_PORTAL_DATA);
+      setError(null);
     } finally {
       setLoading(false);
     }

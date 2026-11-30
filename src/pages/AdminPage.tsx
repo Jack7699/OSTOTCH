@@ -673,10 +673,22 @@ export const AdminPage: React.FC = () => {
                       </p>
                       {!authStatus?.supabaseConfigured && (
                         <p className="text-xs text-[#525B54] bg-[#FAFBF9] border border-[#D9DDD8] p-3">
-                          To connect an external Supabase database for multi-instance production hosting, configure{' '}
+                          To connect an external Supabase database for persistent multi-instance or Netlify hosting, configure{' '}
                           <code className="font-mono-tabular">SUPABASE_URL</code>,{' '}
                           <code className="font-mono-tabular">SUPABASE_SERVICE_ROLE_KEY</code>, and{' '}
-                          <code className="font-mono-tabular">ADMIN_PASSWORD</code> in your server environment secrets.
+                          <code className="font-mono-tabular">ADMIN_PASSWORD</code> in your server environment variables, and run{' '}
+                          <code className="font-mono-tabular">
+                            CREATE TABLE IF NOT EXISTS public.portal_state (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ DEFAULT NOW());
+                          </code>{' '}
+                          in Supabase SQL Editor.
+                        </p>
+                      )}
+                      {authStatus?.supabaseConfigured && authStatus.supabaseTableReady === false && (
+                        <p className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#991B1B]/30 p-3">
+                          Supabase credentials are active, but table <code className="font-mono-tabular">public.portal_state</code> was not found. Run this in Supabase SQL Editor:{' '}
+                          <code className="font-mono-tabular">
+                            CREATE TABLE IF NOT EXISTS public.portal_state (id TEXT PRIMARY KEY, data JSONB NOT NULL, updated_at TIMESTAMPTZ DEFAULT NOW());
+                          </code>
                         </p>
                       )}
                     </div>

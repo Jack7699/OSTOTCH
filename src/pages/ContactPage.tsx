@@ -36,7 +36,14 @@ export const ContactPage: React.FC = () => {
           message,
         }),
       });
-      const data = (await res.json()) as { referenceId?: string; error?: string };
+      const raw = await res.text();
+      let data: { referenceId?: string; error?: string } = {};
+      try {
+        data = JSON.parse(raw) as { referenceId?: string; error?: string };
+      } catch {
+        setFormError(`Enquiry endpoint returned HTTP ${res.status}. Please try again shortly.`);
+        return;
+      }
       if (!res.ok) {
         setFormError(data.error || 'Submission failed.');
       } else {
@@ -48,7 +55,7 @@ export const ContactPage: React.FC = () => {
         setMessage('');
       }
     } catch {
-      setFormError('Network error while submitting your enquiry.');
+      setFormError('Unable to reach server while submitting your enquiry.');
     } finally {
       setSubmitting(false);
     }

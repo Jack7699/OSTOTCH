@@ -182,5 +182,6 @@ export interface AuthStatusResponse {
   needsBootstrap: boolean;
   envPassphraseActive: boolean;
   supabaseConfigured: boolean;
+  supabaseTableReady?: boolean;
   storageMode: string;
 }
