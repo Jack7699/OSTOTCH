@@ -1,0 +1,6 @@
+{
+  "name": "The Ostotch Government — Official Government Portal",
+  "description": "Official Portal of the Ostotch Government: official announcements, institutional structure, legislation archive, government publications, and Ostotch National Honors (ONH) 2027.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
